@@ -1,2 +1,3 @@
 # GoobyDesk-MCP
-MCP Server for GoobyDesk
+
+This is a Model Context Protocol (MCP) Server built on the Python SDK
