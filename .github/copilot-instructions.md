@@ -2,10 +2,11 @@
 
 ## Repository status
 
-This repository contains a Python FastMCP server that reads GoobyDesk's
-JSON-backed production data. The implementation is intentionally read-only and
-does not provide authentication while authentication is being developed in
-GoobyDesk.
+This repository contains a Python FastMCP server. The current implementation
+reads GoobyDesk's JSON-backed production data directly and exposes read-only
+ticket and change tools. Open issue #3 tracks replacing that integration with
+GoobyDesk's authenticated HTTP API. The target server remains read-only and
+uses an API key from the environment.
 
 ## Build, test, and lint
 
@@ -15,12 +16,15 @@ Install dependencies with:
 python -m pip install -r requirements.txt
 ```
 
-Run the server with `GOOBYDESK_DATA_DIR` pointing to GoobyDesk's `prod_data`
-directory:
+The current implementation uses `GOOBYDESK_DATA_DIR` pointing to GoobyDesk's
+`prod_data` directory:
 
 ```shell
 python -m goobydesk_mcp.server
 ```
+
+The HTTP integration planned in issue #3 will instead use
+`GOOBYDESK_API_BASE_URL` and `GOOBYDESK_API_KEY`.
 
 Run all tests with:
 
@@ -39,14 +43,15 @@ No lint command is configured.
 ## Architecture
 
 `goobydesk_mcp/server.py` owns the FastMCP application and exposes read-only
-tools. `goobydesk_mcp/data_store.py` is the integration boundary: it reads and
-validates GoobyDesk's `tickets.json` and `changes.json` files without importing
-the sibling Flask application or modifying its data.
+tools. The current `goobydesk_mcp/data_store.py` reads and validates
+GoobyDesk's `tickets.json` and `changes.json` files without importing the
+sibling Flask application or modifying its data.
 
-Keep MCP-facing behavior in `server.py` and GoobyDesk file-format handling in
-`data_store.py`. Configure the sibling application's data location with
-`GOOBYDESK_DATA_DIR`; the default assumes adjacent `GoobyDesk` and
-`GoobyDesk-MCP` checkouts.
+Issue #3 changes the target integration boundary to a small HTTP client for
+GoobyDesk API v1. Keep MCP-facing behavior in `server.py`; do not import the
+sibling Flask application. During the migration, keep implementation and
+documentation explicit about whether a path uses the current JSON store or
+the target HTTP API.
 
 ## Repository-specific conventions
 
@@ -55,11 +60,12 @@ Keep MCP-facing behavior in `server.py` and GoobyDesk file-format handling in
 - The repository uses Python 3 and FastMCP from the MCP SDK. Keep the SDK on
   the 1.x line (`mcp[cli]>=1.0,<2`) unless the server API is deliberately
   migrated.
-- The integration is read-only. Do not add write tools or authentication
-  behavior without an explicit design change.
-- GoobyDesk records are JSON objects stored in lists. Preserve explicit
-  validation and clear `GoobyDeskDataError` failures for missing, malformed, or
-  incorrectly shaped files.
+- The integration is read-only. Do not add write tools. Follow issue #3 for the
+  approved bearer-authenticated HTTP integration; do not add authentication
+  bypasses or commit API keys.
+- The current JSON data store reads list-of-object records and reports clear
+  `GoobyDeskDataError` failures. Retain this behavior only while that adapter is
+  in use; the planned HTTP client must validate upstream responses explicitly.
 - The repository is Python-oriented: `.gitignore` already excludes Python
   environments, caches, bytecode, packaging output, and common Python tooling
   artifacts.
@@ -70,6 +76,16 @@ Keep MCP-facing behavior in `server.py` and GoobyDesk file-format handling in
   appropriate labels and explicit expected outcomes or acceptance criteria.
 - Preserve unrelated worktree changes, especially documentation edits, when
   updating repository guidance.
+
+## Repository model agents
+
+- Use `/agent plan-sonnet` to draft or update implementation plans. This
+  project agent is pinned to Claude Sonnet 5.5 and does not implement code.
+- Use `/agent implement-haiku` to implement an approved, scoped phase. This
+  project agent is pinned to Claude Haiku 5.5 and must validate its changes.
+- Agent model pins apply only when the corresponding custom agent is selected;
+  these instructions do not change the active session model or built-in `/plan`
+  model.
 
 ## Implementation conventions
 
