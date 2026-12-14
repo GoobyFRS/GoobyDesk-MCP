@@ -70,3 +70,52 @@ Keep MCP-facing behavior in `server.py` and GoobyDesk file-format handling in
   appropriate labels and explicit expected outcomes or acceptance criteria.
 - Preserve unrelated worktree changes, especially documentation edits, when
   updating repository guidance.
+
+## Implementation conventions
+
+- Prefer simplicity, maintainability, security, readability, production-quality
+  code, and documented public APIs.
+- Use `snake_case` for variables and functions, `SCREAMING_SNAKE_CASE` for
+  constants, `PascalCase` for classes, and a leading underscore for private or
+  internal names.
+- Use descriptive names, explicit return type hints, and explicit `None`
+  handling. Do not allow `None` to propagate silently.
+- Keep nesting at four levels or fewer. Use early returns, guard clauses, and
+  extracted helpers to keep control flow flat and traceable.
+- Avoid unnecessary module-level mutable state and global application state.
+  Favor composition, pure functions, and local variables where practical.
+- Declare variables close to first use. Do not use arbitrary single-character
+  variable names except `_` for intentionally ignored values.
+- Every loop must have a deterministic, verifiable upper bound unless it is a
+  long-running service worker with explicit cancellation or timeout handling.
+- Do not use recursion in production code. Prefer iteration; if recursion is
+  unavoidable, enforce an explicit depth limit.
+- Use async only when it materially improves I/O scalability, concurrency, or
+  responsiveness.
+
+## Security and logging
+
+- Never hardcode secrets. Use environment variables for secrets and
+  environment-specific configuration.
+- Validate inputs and file formats before use.
+- Prefer structured logging where practical. Include useful context and
+  identifiers, but never log secrets, credentials, or sensitive data.
+- Keep the integration read-only and do not modify sibling application data.
+
+## Python documentation
+
+- Public Python modules, functions, and classes require concise Google-style
+  docstrings.
+- Include `Args:`, `Returns:`, and `Raises:` sections where applicable.
+  Include type information in the docstring when it is not clear from the
+  signature.
+
+## Repository workflow
+
+- Create a focused feature or fix branch for normal changes.
+- Create or update a Change Plan issue before code or configuration changes.
+- Make and validate only the issue's scoped work.
+- Open a pull request into `main`; do not commit normal changes directly to
+  `main`.
+- Use the repository PR template to document the change, issue linkage,
+  acceptance criteria coverage, validation, and AI-generated changes.
