@@ -37,6 +37,8 @@ No lint command is configured.
 - `goobydesk_mcp/api_client.py` sends GET requests to GoobyDesk's
   `/mcp-api/v1/` routes and validates responses.
 - `goobydesk_mcp/config.py` reads and validates environment settings.
+- `examples/` holds the systemd service and Caddyfile used by the README's
+  deployment steps. Keep them in step with the README and `config.py`.
 
 Do not import the sibling Flask application or read its data files. API keys
 are passed per call; never store, cache, or share them between requests.
