@@ -2,11 +2,9 @@
 
 ## Repository status
 
-This repository contains a Python FastMCP server. The current implementation
-reads GoobyDesk's JSON-backed production data directly and exposes read-only
-ticket and change tools. Open issue #3 tracks replacing that integration with
-GoobyDesk's authenticated HTTP API. The target server remains read-only and
-uses an API key from the environment.
+This repository contains a Python FastMCP server. It exposes read-only ticket
+and change tools over HTTP, backed by GoobyDesk's authenticated API. Each user
+sends their own GoobyDesk API key. Issue #3 tracks the remaining work.
 
 ## Build, test, and lint
 
@@ -16,15 +14,13 @@ Install dependencies with:
 python -m pip install -r requirements.txt
 ```
 
-The current implementation uses `GOOBYDESK_DATA_DIR` pointing to GoobyDesk's
-`prod_data` directory:
+Set `GOOBYDESK_API_BASE_URL` to GoobyDesk's address, then run:
 
 ```shell
 python -m goobydesk_mcp.server
 ```
 
-The HTTP integration planned in issue #3 will instead use
-`GOOBYDESK_API_BASE_URL` and `GOOBYDESK_API_KEY`.
+`README.md` lists the optional settings. There is no API key setting.
 
 Run all tests with:
 
@@ -32,40 +28,32 @@ Run all tests with:
 python -m pytest
 ```
 
-Run the focused data-store tests with:
-
-```shell
-python -m pytest tests/test_data_store.py
-```
-
 No lint command is configured.
 
 ## Architecture
 
-`goobydesk_mcp/server.py` owns the FastMCP application and exposes read-only
-tools. The current `goobydesk_mcp/data_store.py` reads and validates
-GoobyDesk's `tickets.json` and `changes.json` files without importing the
-sibling Flask application or modifying its data.
+- `goobydesk_mcp/server.py` owns the HTTP application, the bearer-key check, and
+  the MCP tools.
+- `goobydesk_mcp/api_client.py` sends GET requests to GoobyDesk's
+  `/mcp-api/v1/` routes and validates responses.
+- `goobydesk_mcp/config.py` reads and validates environment settings.
 
-Issue #3 changes the target integration boundary to a small HTTP client for
-GoobyDesk API v1. Keep MCP-facing behavior in `server.py`; do not import the
-sibling Flask application. During the migration, keep implementation and
-documentation explicit about whether a path uses the current JSON store or
-the target HTTP API.
+Do not import the sibling Flask application or read its data files. API keys
+are passed per call; never store, cache, or share them between requests.
 
 ## Repository-specific conventions
 
 - Treat `README.md` as the current source of truth for the project's public
   purpose and feature claims.
 - The repository uses Python 3 and FastMCP from the MCP SDK. Keep the SDK on
-  the 1.x line (`mcp[cli]>=1.0,<2`) unless the server API is deliberately
+  the 1.x line (`mcp[cli]>=1.30,<2`) unless the server API is deliberately
   migrated.
 - The integration is read-only. Do not add write tools. Follow issue #3 for the
   approved bearer-authenticated HTTP integration; do not add authentication
   bypasses or commit API keys.
-- The current JSON data store reads list-of-object records and reports clear
-  `GoobyDeskDataError` failures. Retain this behavior only while that adapter is
-  in use; the planned HTTP client must validate upstream responses explicitly.
+- The HTTP client validates upstream responses and raises `GoobyDeskApiError`
+  with messages that are safe to show users. Keep keys and upstream text out of
+  errors and logs.
 - The repository is Python-oriented: `.gitignore` already excludes Python
   environments, caches, bytecode, packaging output, and common Python tooling
   artifacts.
