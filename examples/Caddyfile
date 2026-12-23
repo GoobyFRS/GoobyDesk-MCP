@@ -1,0 +1,17 @@
+# Serve GoobyDesk and GoobyDesk-MCP from one host name.
+#
+# Add the "handle /mcp" block to your existing GoobyDesk site, and wrap your
+# existing GoobyDesk reverse_proxy in the plain "handle" block.
+#
+# Caddy hides Authorization headers in access logs by default. Do not enable
+# log_credentials, which would write users' API keys to the logs.
+
+goobydesk.example.com {
+	handle /mcp {
+		reverse_proxy 127.0.0.1:8001
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:8000
+	}
+}
