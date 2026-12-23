@@ -1,7 +1,7 @@
 # GoobyDesk-MCP
 
-**Version:** 0.0.3
-**Last push:** 2026-12-14
+**Version:** 0.0.4
+**Last push:** 2026-12-23
 
 This is a Model Context Protocol (MCP) Server built on the MCP Python SDK, FastMCP.
 

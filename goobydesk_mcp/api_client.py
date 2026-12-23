@@ -1,0 +1,353 @@
+"""Read-only HTTP client for GoobyDesk's ``/mcp-api/v1`` endpoints."""
+
+from __future__ import annotations
+
+import os
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+
+API_BASE_URL_VARIABLE = "GOOBYDESK_API_BASE_URL"
+API_PREFIX = "/mcp-api/v1"
+DEFAULT_LIMIT = 50
+MAX_LIMIT = 100
+MAX_STATUS_LENGTH = 64
+REQUEST_TIMEOUT = httpx.Timeout(15.0, connect=5.0)
+
+_API_KEY_PATTERN = re.compile(r"gdk_[0-9a-f]{12}_[A-Za-z0-9_-]{43}")
+_IDENTIFIER_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
+_LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+_STATUS_MESSAGES = {
+    400: "GoobyDesk rejected the request parameters.",
+    401: "GoobyDesk rejected the API key. It may be invalid, expired, or revoked, "
+    "or the account may be locked.",
+    403: "This GoobyDesk account lacks the role required to read these records.",
+}
+
+
+class GoobyDeskConfigError(RuntimeError):
+    """Raised when the GoobyDesk connection settings are missing or unsafe."""
+
+
+class GoobyDeskApiError(RuntimeError):
+    """Raised when a GoobyDesk request fails; the message is safe to show users."""
+
+
+@dataclass(frozen=True)
+class RecordPage:
+    """One page of records, newest first.
+
+    Attributes:
+        records: Records on this page.
+        total: Number of matching records across all pages.
+        limit: Maximum records requested for this page.
+        offset: Number of newer matching records skipped.
+    """
+
+    records: list[dict[str, Any]]
+    total: int
+    limit: int
+    offset: int
+
+
+def load_base_url(environment: Mapping[str, str] | None = None) -> str:
+    """Return the validated GoobyDesk base URL from the environment.
+
+    Args:
+        environment: Settings to read. Defaults to ``os.environ``.
+
+    Returns:
+        The base URL without a trailing slash.
+
+    Raises:
+        GoobyDeskConfigError: The URL is missing, malformed, or would send API
+            keys over plain HTTP to another machine.
+    """
+    settings = os.environ if environment is None else environment
+    raw_url = settings.get(API_BASE_URL_VARIABLE, "").strip()
+    if not raw_url:
+        raise GoobyDeskConfigError(f"{API_BASE_URL_VARIABLE} is not set.")
+    return _validate_base_url(raw_url)
+
+
+def is_valid_api_key(api_key: object) -> bool:
+    """Return whether a value has the shape of a GoobyDesk API key."""
+    return (
+        isinstance(api_key, str) and _API_KEY_PATTERN.fullmatch(api_key) is not None
+    )
+
+
+class GoobyDeskApiClient:
+    """Send GET requests to GoobyDesk using the calling user's API key.
+
+    Keys are passed to each call and never stored. Every request uses its own
+    connection and cookie jar, so nothing is shared between users.
+    """
+
+    def __init__(
+        self,
+        base_url: str,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        """Create a client.
+
+        Args:
+            base_url: GoobyDesk's address, without the API path.
+            transport: Optional replacement HTTP transport, used by tests.
+
+        Raises:
+            GoobyDeskConfigError: The base URL is malformed or unsafe.
+        """
+        self._base_url = _validate_base_url(base_url)
+        self._transport = transport
+
+    async def get_identity(self, api_key: str) -> dict[str, Any]:
+        """Return the live identity and roles behind an API key.
+
+        Raises:
+            ValueError: The API key is malformed.
+            GoobyDeskApiError: GoobyDesk refused or failed the request.
+        """
+        payload = await self._get("/me", api_key)
+        if not isinstance(payload.get("roles"), list):
+            raise _unexpected_response()
+        return payload
+
+    async def list_tickets(
+        self,
+        api_key: str,
+        status: str | None = None,
+        limit: int = DEFAULT_LIMIT,
+        offset: int = 0,
+    ) -> RecordPage:
+        """Return a page of tickets, newest first.
+
+        Args:
+            api_key: The calling user's GoobyDesk API key.
+            status: Optional ticket status to match, ignoring case.
+            limit: Maximum records to return, from 1 to 100.
+            offset: Number of newer matching records to skip.
+
+        Raises:
+            ValueError: An argument is invalid.
+            GoobyDeskApiError: GoobyDesk refused or failed the request.
+        """
+        return await self._list_records("tickets", api_key, status, limit, offset)
+
+    async def get_ticket(self, api_key: str, ticket_number: str) -> dict[str, Any]:
+        """Return one ticket by its ticket number.
+
+        Raises:
+            ValueError: An argument is invalid.
+            GoobyDeskApiError: The ticket is missing, or the request failed.
+        """
+        return await self._get_record("tickets", "ticket", api_key, ticket_number)
+
+    async def list_changes(
+        self,
+        api_key: str,
+        status: str | None = None,
+        limit: int = DEFAULT_LIMIT,
+        offset: int = 0,
+    ) -> RecordPage:
+        """Return a page of change requests, newest first.
+
+        Args:
+            api_key: The calling user's GoobyDesk API key.
+            status: Optional change status to match, ignoring case.
+            limit: Maximum records to return, from 1 to 100.
+            offset: Number of newer matching records to skip.
+
+        Raises:
+            ValueError: An argument is invalid.
+            GoobyDeskApiError: GoobyDesk refused or failed the request.
+        """
+        return await self._list_records("changes", api_key, status, limit, offset)
+
+    async def get_change(self, api_key: str, change_number: str) -> dict[str, Any]:
+        """Return one change request by its change number.
+
+        Raises:
+            ValueError: An argument is invalid.
+            GoobyDeskApiError: The change is missing, or the request failed.
+        """
+        return await self._get_record("changes", "change", api_key, change_number)
+
+    async def _list_records(
+        self,
+        collection: str,
+        api_key: str,
+        status: str | None,
+        limit: int,
+        offset: int,
+    ) -> RecordPage:
+        parameters: dict[str, str | int] = {
+            "limit": _validate_integer(limit, "limit", 1, MAX_LIMIT),
+            "offset": _validate_integer(offset, "offset", 0),
+        }
+        if status is not None:
+            parameters["status"] = _validate_status(status)
+
+        payload = await self._get(f"/{collection}", api_key, parameters)
+        records = payload.get(collection)
+        total = payload.get("total")
+        if (
+            not isinstance(records, list)
+            or not all(isinstance(record, dict) for record in records)
+            or not isinstance(total, int)
+        ):
+            raise _unexpected_response()
+        # Older GoobyDesk versions ignore offset and would repeat the same page.
+        if payload.get("offset") != offset:
+            raise GoobyDeskApiError(
+                "This GoobyDesk version does not support paging. "
+                "Upgrade GoobyDesk to v1.1.37 or newer."
+            )
+        return RecordPage(records=records, total=total, limit=limit, offset=offset)
+
+    async def _get_record(
+        self,
+        collection: str,
+        record_name: str,
+        api_key: str,
+        identifier: str,
+    ) -> dict[str, Any]:
+        if (
+            not isinstance(identifier, str)
+            or _IDENTIFIER_PATTERN.fullmatch(identifier) is None
+        ):
+            raise ValueError(
+                f"{record_name} number must be 1-128 letters, digits, hyphens, "
+                "or underscores"
+            )
+        payload = await self._get(f"/{collection}/{identifier}", api_key)
+        record = payload.get(record_name)
+        if not isinstance(record, dict):
+            raise _unexpected_response()
+        return record
+
+    async def _get(
+        self,
+        path: str,
+        api_key: str,
+        parameters: dict[str, str | int] | None = None,
+    ) -> dict[str, Any]:
+        # Checked here because httpx includes a malformed header in its errors.
+        if not is_valid_api_key(api_key):
+            raise ValueError("A valid GoobyDesk API key is required")
+
+        try:
+            async with httpx.AsyncClient(
+                transport=self._transport,
+                timeout=REQUEST_TIMEOUT,
+                follow_redirects=False,
+                # Never route plain-HTTP localhost traffic through a proxy.
+                trust_env=self._base_url.startswith("https://"),
+            ) as http_client:
+                response = await http_client.get(
+                    f"{self._base_url}{API_PREFIX}{path}",
+                    params=parameters,
+                    headers={
+                        "Accept": "application/json",
+                        "Authorization": f"Bearer {api_key}",
+                    },
+                )
+        except httpx.TimeoutException as error:
+            raise GoobyDeskApiError("GoobyDesk did not respond in time.") from error
+        except httpx.HTTPError as error:
+            raise GoobyDeskApiError("GoobyDesk could not be reached.") from error
+        return _parse_response(response)
+
+
+def _validate_base_url(raw_url: str) -> str:
+    # Messages omit the URL because it could contain credentials.
+    try:
+        parsed_url = httpx.URL(raw_url)
+    except httpx.InvalidURL:
+        raise GoobyDeskConfigError(
+            f"{API_BASE_URL_VARIABLE} is not a valid URL."
+        ) from None
+    if parsed_url.scheme not in {"http", "https"} or not parsed_url.host:
+        raise GoobyDeskConfigError(
+            f"{API_BASE_URL_VARIABLE} must be a full http:// or https:// URL."
+        )
+    if parsed_url.userinfo or parsed_url.query or parsed_url.fragment:
+        raise GoobyDeskConfigError(
+            f"{API_BASE_URL_VARIABLE} must not contain credentials, a query, "
+            "or a fragment."
+        )
+    if parsed_url.scheme == "http" and parsed_url.host not in _LOCAL_HOSTS:
+        raise GoobyDeskConfigError(
+            f"{API_BASE_URL_VARIABLE} must use https:// unless GoobyDesk runs on "
+            "localhost."
+        )
+    return str(parsed_url).rstrip("/")
+
+
+def _validate_integer(
+    value: int,
+    label: str,
+    minimum: int,
+    maximum: int | None = None,
+) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{label} must be an integer")
+    if maximum is not None and not minimum <= value <= maximum:
+        raise ValueError(f"{label} must be between {minimum} and {maximum}")
+    if value < minimum:
+        raise ValueError(f"{label} must be {minimum} or greater")
+    return value
+
+
+def _validate_status(status: str) -> str:
+    normalized_status = status.strip() if isinstance(status, str) else ""
+    if (
+        not 1 <= len(normalized_status) <= MAX_STATUS_LENGTH
+        or not normalized_status.isprintable()
+    ):
+        raise ValueError(
+            f"status must be 1-{MAX_STATUS_LENGTH} printable characters"
+        )
+    return normalized_status
+
+
+def _parse_response(response: httpx.Response) -> dict[str, Any]:
+    """Return a successful JSON object, or raise an error without upstream text."""
+    if response.status_code == 404:
+        raise GoobyDeskApiError(_describe_not_found(response))
+    if response.status_code != 200:
+        raise GoobyDeskApiError(
+            _STATUS_MESSAGES.get(
+                response.status_code,
+                f"GoobyDesk returned an unexpected HTTP {response.status_code} "
+                "response.",
+            )
+        )
+    payload = _decode_object(response)
+    if payload is None:
+        raise _unexpected_response()
+    return payload
+
+
+def _describe_not_found(response: httpx.Response) -> str:
+    # The API answers a missing record with JSON; a missing route returns HTML.
+    if _decode_object(response) is not None:
+        return "GoobyDesk has no record with that number."
+    return (
+        "GoobyDesk's MCP API was not found. Check the base URL and GoobyDesk version."
+    )
+
+
+def _decode_object(response: httpx.Response) -> dict[str, Any] | None:
+    try:
+        payload = response.json()
+    except ValueError:
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _unexpected_response() -> GoobyDeskApiError:
+    return GoobyDeskApiError("GoobyDesk returned a response in an unexpected format.")
