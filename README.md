@@ -194,8 +194,9 @@ or API-key records.
 
 ## Tests
 
-Run the tests with:
+Install the test dependencies and run the tests with:
 
 ```shell
+python -m pip install -r requirements-dev.txt
 python -m pytest
 ```

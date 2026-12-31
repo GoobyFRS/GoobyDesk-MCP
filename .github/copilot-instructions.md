@@ -4,15 +4,17 @@
 
 This repository contains a Python FastMCP server. It exposes read-only ticket
 and change tools over HTTP, backed by GoobyDesk's authenticated API. Each user
-sends their own GoobyDesk API key. Issue #3 tracks the remaining work.
+sends their own GoobyDesk API key.
 
 ## Build, test, and lint
 
 Install dependencies with:
 
 ```shell
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
 ```
+
+`requirements.txt` holds only what the server needs in production.
 
 Set `GOOBYDESK_API_BASE_URL` to GoobyDesk's address, then run:
 
@@ -29,6 +31,12 @@ Run all tests with:
 
 ```shell
 python -m pytest
+```
+
+Run a single test with:
+
+```shell
+python -m pytest tests/test_server.py::test_exposes_only_the_five_read_only_tools
 ```
 
 No lint command is configured.
