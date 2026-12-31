@@ -95,9 +95,14 @@ deploy() {
     return 1
 }
 
+is_full_sha() {
+    # SHA-1 repositories use 40 characters. SHA-256 ones, like this one, use 64.
+    [[ "$1" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]
+}
+
 main() {
     if [ "$EUID" -ne 0 ] || [ "$#" -ne 1 ] \
-        || ! [[ "${1:-}" =~ ^[0-9a-f]{40}$ ]]; then
+        || ! is_full_sha "${1:-}"; then
         echo "ERROR: Run as root with exactly one full lowercase commit SHA" >&2
         return 1
     fi

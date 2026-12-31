@@ -11,8 +11,8 @@ DEPLOY_SCRIPT = (
     Path(__file__).resolve().parent.parent / "helper_scripts" / "deploy_production.sh"
 )
 BASH = shutil.which("bash")
-NEW_SHA = "a" * 40
-OLD_SHA = "b" * 40
+NEW_SHA = "a" * 64
+OLD_SHA = "b" * 64
 
 COMMAND_STUBS = r"""
 source ./deploy.sh
@@ -78,6 +78,30 @@ def run_deployment(directory, scenario):
     events = (directory / "events").read_text(encoding="utf-8").splitlines()
     revision = (directory / "revision").read_text(encoding="utf-8").strip()
     return result, events, revision
+
+
+@pytest.mark.parametrize(
+    ("revision", "accepted"),
+    [
+        ("a" * 40, True),
+        ("a" * 64, True),
+        ("", False),
+        ("main", False),
+        ("a" * 39, False),
+        ("a" * 50, False),
+        ("a" * 65, False),
+        ("A" * 64, False),
+        ("a" * 64 + "\n", False),
+    ],
+)
+def test_accepts_only_full_commit_ids(revision, accepted):
+    result = subprocess.run(
+        [BASH, "-c", 'source "$1"; is_full_sha "$2"', "bash", DEPLOY_SCRIPT, revision],
+        capture_output=True,
+        check=False,
+    )
+
+    assert (result.returncode == 0) is accepted
 
 
 def test_deploys_and_checks_the_configured_port(tmp_path):
