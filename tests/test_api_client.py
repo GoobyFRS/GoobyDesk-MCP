@@ -266,7 +266,7 @@ def test_key_is_absent_from_logs_errors_and_client_state(caplog):
     [
         ("https://desk.example.com/", "https://desk.example.com"),
         (" https://example.com/desk/ ", "https://example.com/desk"),
-        ("http://localhost:5000", "http://localhost:5000"),
+        ("http://localhost:5200", "http://localhost:5200"),
         ("http://127.0.0.1:8000", "http://127.0.0.1:8000"),
         ("http://[::1]:8000", "http://[::1]:8000"),
     ],

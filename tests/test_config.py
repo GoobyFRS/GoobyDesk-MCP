@@ -13,7 +13,7 @@ def test_defaults_listen_on_this_machine_only():
     assert load_settings(BASE_SETTINGS) == ServerSettings(
         api_base_url="https://desk.example.com",
         host="127.0.0.1",
-        port=8001,
+        port=5201,
         allowed_hosts=(),
     )
 

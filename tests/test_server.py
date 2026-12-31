@@ -68,7 +68,7 @@ def run_with_server(scenario, handler=goobydesk, allowed_hosts=()):
             app.router.lifespan_context(app),
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app),
-                base_url="http://localhost:8001",
+                base_url="http://localhost:5201",
             ) as http_client,
         ):
             return await scenario(http_client)
@@ -252,7 +252,7 @@ def test_missing_or_malformed_keys_get_401(authorization):
 @pytest.mark.parametrize(
     ("headers", "expected_status"),
     [
-        ({"Host": "localhost:8001"}, 200),
+        ({"Host": "localhost:5201"}, 200),
         ({"Host": "mcp.example.com"}, 200),
         ({"Host": "mcp.example.com:443"}, 200),
         ({"Host": "evil.example.com"}, 421),

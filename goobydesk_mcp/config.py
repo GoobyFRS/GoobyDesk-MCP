@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from goobydesk_mcp.api_client import GoobyDeskConfigError, load_base_url
 
 DEFAULT_HOST = "127.0.0.1"
-DEFAULT_PORT = 8001
+DEFAULT_PORT = 5201
 
 _HOST_NAME_PATTERN = re.compile(r"[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?")
 
