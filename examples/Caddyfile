@@ -8,10 +8,10 @@
 
 goobydesk.example.com {
 	handle /mcp {
-		reverse_proxy 127.0.0.1:8001
+		reverse_proxy 127.0.0.1:5201
 	}
 
 	handle {
-		reverse_proxy 127.0.0.1:8000
+		reverse_proxy 127.0.0.1:5200
 	}
 }

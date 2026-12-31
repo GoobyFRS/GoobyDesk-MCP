@@ -22,6 +22,9 @@ python -m goobydesk_mcp.server
 
 `README.md` lists the optional settings. There is no API key setting.
 
+GoobyDesk listens on TCP port 5200. This server listens on TCP port 5201 by
+default.
+
 Run all tests with:
 
 ```shell

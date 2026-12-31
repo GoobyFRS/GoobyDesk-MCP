@@ -20,7 +20,7 @@ After=network.target goobydesk.service
 Type=exec
 DynamicUser=yes
 WorkingDirectory=/opt/GoobyDesk-MCP
-Environment="GOOBYDESK_API_BASE_URL=http://127.0.0.1:8000"
+Environment="GOOBYDESK_API_BASE_URL=http://127.0.0.1:5200"
 Environment="GOOBYDESK_MCP_ALLOWED_HOSTS=goobydesk.example.com"
 Environment="PYTHONUNBUFFERED=1"
 Environment="PYTHONDONTWRITEBYTECODE=1"
