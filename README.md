@@ -63,6 +63,36 @@ to use 5201. To keep the old port, set `GOOBYDESK_MCP_PORT=8001`.
 The server does not provide TLS. Put it behind a TLS proxy or Tailscale before
 other machines connect, because clients send API keys with every request.
 
+## Production deployment
+
+GoobyDesk-MCP can run as a systemd service on the same Linux host as GoobyDesk.
+It needs Python 3.10 or newer.
+
+1. Install the service. Replace `runner-user` with the account that runs the
+   GitHub Actions runner.
+
+   ```shell
+   sudo git clone https://github.com/GoobyFRS/GoobyDesk-MCP.git /var/www/GoobyDesk-MCP
+   sudo bash /var/www/GoobyDesk-MCP/helper_scripts/first_time_setup.sh runner-user
+   ```
+
+2. Check the settings in `/etc/goobydesk-mcp.env`. If GoobyDesk uses port 8000,
+   change `GOOBYDESK_API_BASE_URL`. After any change, run
+   `sudo systemctl restart goobydesk-mcp`.
+3. Register a self-hosted runner for this repository on the host. GoobyDesk's
+   runner cannot be shared, because it belongs to the GoobyDesk repository. Install
+   the second runner in its own folder.
+4. In this repository's Actions settings, require approval for all external
+   contributors. Otherwise a pull request from a fork could run code on the host.
+
+To deploy the latest `main`, run the **Production Deployment** workflow from the
+Actions tab. If the new version does not start, the script restores the previous
+one and the workflow fails.
+
+The deploy command is a copy at `/usr/local/sbin/goobydesk-mcp-deploy`. When
+`helper_scripts/deploy_production.sh` changes, deploy, then run the setup script
+again to update it.
+
 ## Tests
 
 Run the tests with:

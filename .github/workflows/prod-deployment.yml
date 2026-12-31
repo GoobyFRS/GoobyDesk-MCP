@@ -1,0 +1,21 @@
+name: Production Deployment
+
+on:
+  workflow_dispatch:
+
+# Only one deploy at a time; never cancel a deploy mid-flight.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 10
+    steps:
+      - name: Deploy main revision
+        run: sudo -n /usr/local/sbin/goobydesk-mcp-deploy "$GITHUB_SHA"
