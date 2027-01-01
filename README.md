@@ -19,7 +19,7 @@ A small HTTP server exposes ticket and change-request tools backed by
 GoobyDesk's API. Each user connects with their own GoobyDesk API key. The server
 forwards the key and never stores it. GoobyDesk enforces roles and key expiry.
 
-GoobyDesk v1.1.37 or newer is required. Creating tickets needs v1.1.54 or newer.
+GoobyDesk v1.1.37 or newer is required. Creating tickets needs v1.1.55 or newer.
 
 Ticket and change tools need a key whose owner has the ITSM technician, manager,
 or admin role. `goobydesk_status` works with any valid key. Keys stop working when
@@ -206,7 +206,7 @@ HR, service, or API-key records.
 | "lacks the role" | The account needs the ITSM technician, manager, or admin role. |
 | "could not be reached" | `GOOBYDESK_API_BASE_URL` is wrong, or GoobyDesk is down. |
 | "MCP API was not found" | The base URL is wrong, or GoobyDesk is older than v1.1.36. |
-| "Upgrade GoobyDesk" | Listing needs GoobyDesk v1.1.37 or newer. Creating tickets needs v1.1.54. |
+| "Upgrade GoobyDesk" | Listing needs GoobyDesk v1.1.37 or newer. Creating tickets needs v1.1.55. |
 | "may have been created" | GoobyDesk did not answer clearly. Check recent tickets before trying again. |
 | "HR profile needs a name" | Add your name to your HR record, or name a requestor. |
 
