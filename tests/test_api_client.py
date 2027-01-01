@@ -206,6 +206,63 @@ def test_unsafe_identifiers_send_no_request(identifier):
         asyncio.run(make_client(handler).get_ticket(API_KEY, identifier))
 
 
+@pytest.mark.parametrize(
+    ("status_code", "message"),
+    [
+        (400, "No ticket was created"),
+        (401, "rejected the API key"),
+        (403, "lacks the role"),
+        (404, "Check the base URL"),
+        (405, "Upgrade GoobyDesk"),
+        (422, "HR profile"),
+        (200, "may have been created"),
+        (201, "may have been created"),
+        (302, "may have been created"),
+        (500, "may have been created"),
+        (502, "may have been created"),
+    ],
+)
+def test_create_failures_are_safe_and_not_retried(status_code, message):
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(
+            status_code,
+            headers={"Location": "https://elsewhere.example.com/"},
+            text=f"upstream detail {API_KEY}",
+        )
+
+    with pytest.raises(GoobyDeskApiError, match=message) as raised:
+        asyncio.run(make_client(handler).create_ticket(API_KEY, {}))
+
+    assert "upstream detail" not in str(raised.value)
+    assert API_KEY not in str(raised.value)
+    assert len(requests) == 1
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (httpx.ConnectError("refused"), "No ticket was created"),
+        (httpx.ConnectTimeout("slow"), "No ticket was created"),
+        (httpx.ReadTimeout("slow"), "may have been created"),
+        (httpx.RemoteProtocolError("closed"), "may have been created"),
+    ],
+)
+def test_create_connection_failures_say_whether_a_ticket_may_exist(error, message):
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        raise error
+
+    with pytest.raises(GoobyDeskApiError, match=message):
+        asyncio.run(make_client(handler).create_ticket(API_KEY, {}))
+
+    assert len(requests) == 1
+
+
 @pytest.mark.parametrize("api_key", ["", None, "secret", f"{API_KEY}\n", f"{API_KEY}é"])
 def test_malformed_keys_are_refused_without_being_echoed(api_key):
     def handler(request):

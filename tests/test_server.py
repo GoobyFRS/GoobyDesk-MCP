@@ -29,6 +29,7 @@ CHANGE = {
     "change_status": "draft",
     "implement_plan": "apt upgrade",
 }
+NEW_TICKET = {"subject": "Printer", "description": "It is on fire"}
 
 
 def goobydesk(request):
@@ -104,7 +105,7 @@ def read_result(result):
     return json.loads(result["content"][0]["text"])
 
 
-def test_exposes_only_the_five_read_only_tools():
+def test_exposes_only_the_expected_tools():
     response = run_with_server(lambda http_client: post(http_client, "tools/list"))
     tools = {tool["name"]: tool for tool in response.json()["result"]["tools"]}
 
@@ -112,13 +113,14 @@ def test_exposes_only_the_five_read_only_tools():
         "goobydesk_status",
         "list_tickets",
         "get_ticket",
+        "create_ticket",
         "list_changes",
         "get_change",
     }
     for name, tool in tools.items():
-        assert tool["annotations"]["readOnlyHint"] is True
+        assert tool["annotations"]["readOnlyHint"] is (name != "create_ticket")
         assert "context" not in tool["inputSchema"]["properties"]
-        if name != "goobydesk_status":
+        if name not in {"goobydesk_status", "create_ticket"}:
             assert "untrusted" in tool["description"]
 
 
@@ -163,6 +165,49 @@ def test_ticket_list_returns_summaries_without_emails():
     }
 
 
+def test_create_ticket_sends_defaults_once_and_returns_a_summary():
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(201, json={"ticket": TICKET})
+
+    result = call_tool("create_ticket", NEW_TICKET, handler)
+
+    assert read_result(result) == {
+        "ticket_number": "TKT-2026-0001",
+        "ticket_subject": "Printer",
+        "ticket_status": "open",
+        "requestor_name": "Mom",
+    }
+    assert len(requests) == 1
+    assert (requests[0].method, requests[0].url.path) == (
+        "POST",
+        "/mcp-api/v1/tickets",
+    )
+    assert requests[0].headers["Authorization"] == f"Bearer {API_KEY}"
+    assert json.loads(requests[0].content) == {
+        "ticket_subject": "Printer",
+        "ticket_body": "It is on fire",
+        "ticket_impact": "low",
+        "ticket_urgency": "low",
+        "request_type": "Request",
+    }
+
+
+def test_create_ticket_for_someone_else():
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(201, json={"ticket": TICKET})
+
+    requestor = {"requestor_name": "Mom", "requestor_email": "mom@example.com"}
+    read_result(call_tool("create_ticket", NEW_TICKET | requestor, handler))
+
+    assert json.loads(requests[0].content).items() >= requestor.items()
+
+
 def test_change_list_returns_summaries():
     page = read_result(call_tool("list_changes"))
 
@@ -192,6 +237,12 @@ def test_detail_tools_return_full_records():
         ("list_changes", {"offset": -1}),
         ("list_changes", {"status": " "}),
         ("get_ticket", {"ticket_number": "../me"}),
+        ("create_ticket", {"subject": "Printer"}),
+        ("create_ticket", {**NEW_TICKET, "subject": "x" * 49}),
+        ("create_ticket", {**NEW_TICKET, "description": "x" * 513}),
+        ("create_ticket", {**NEW_TICKET, "impact": "extreme"}),
+        ("create_ticket", {**NEW_TICKET, "requestor_name": "Sam"}),
+        ("create_ticket", {**NEW_TICKET, "requestor_email": "sam@example.com"}),
     ],
 )
 def test_invalid_arguments_are_tool_errors(name, arguments):
