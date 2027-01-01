@@ -1,6 +1,7 @@
 """Tests for the GoobyDesk HTTP client, using mocked responses only."""
 
 import asyncio
+import json
 import logging
 import traceback
 
@@ -356,3 +357,136 @@ def test_rejects_missing_or_unsafe_base_urls(raw_url, message):
 def test_missing_base_url_setting_is_reported():
     with pytest.raises(GoobyDeskConfigError, match="not set"):
         load_base_url({})
+
+
+ASSIGNED = {"ticket_number": "TKT-1", "assigned_to": "alice"}
+
+
+@pytest.mark.parametrize(
+    ("technician", "assignee"),
+    [(None, None), ("bob_2", "bob_2"), (" Bob-2 ", "Bob-2")],
+)
+def test_assign_sends_one_post_with_the_assignee(technician, assignee):
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(200, json={"ticket": ASSIGNED})
+
+    client = make_client(handler)
+    ticket = asyncio.run(client.assign_ticket(API_KEY, "TKT-1", technician))
+
+    assert ticket == ASSIGNED
+    assert [(request.method, request.url.path) for request in requests] == [
+        ("POST", "/mcp-api/v1/tickets/TKT-1/assign")
+    ]
+    assert json.loads(requests[0].content) == {"assignee": assignee}
+    assert requests[0].headers["Authorization"] == f"Bearer {API_KEY}"
+
+
+@pytest.mark.parametrize(
+    "technician",
+    ["", "   ", "ab", "x" * 33, "bob smith", "bob@example.com", "bob\nx", 5, False],
+)
+def test_invalid_technicians_send_no_request_and_are_not_echoed(technician):
+    def handler(request):
+        pytest.fail("no request should be sent")
+
+    with pytest.raises(ValueError) as raised:
+        asyncio.run(make_client(handler).assign_ticket(API_KEY, "TKT-1", technician))
+
+    assert str(raised.value) == (
+        "technician must be a username of 3-32 letters, digits, hyphens, "
+        "or underscores"
+    )
+
+
+@pytest.mark.parametrize("identifier", ["", "..", "../me", "a/b", "a?b", "TKT-1\n"])
+def test_assign_refuses_unsafe_ticket_numbers(identifier):
+    def handler(request):
+        pytest.fail("no request should be sent")
+
+    with pytest.raises(ValueError, match="ticket number"):
+        asyncio.run(make_client(handler).assign_ticket(API_KEY, identifier))
+
+
+@pytest.mark.parametrize(
+    ("status_code", "message"),
+    [
+        (400, "rejected the assignment"),
+        (401, "rejected the API key"),
+        (403, "lacks the role"),
+        (404, "Check the base URL"),
+        (405, "Upgrade GoobyDesk"),
+        (422, "not a GoobyDesk technician"),
+        (200, "did not confirm"),
+        (201, "did not confirm"),
+        (302, "did not confirm"),
+        (500, "did not confirm"),
+    ],
+)
+def test_assign_failures_are_safe_and_not_retried(status_code, message):
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(
+            status_code,
+            headers={"Location": "https://elsewhere.example.com/"},
+            text=f"upstream detail {API_KEY}",
+        )
+
+    with pytest.raises(GoobyDeskApiError, match=message) as raised:
+        asyncio.run(make_client(handler).assign_ticket(API_KEY, "TKT-1", "bob"))
+
+    assert "upstream detail" not in str(raised.value)
+    assert API_KEY not in str(raised.value)
+    assert "bob" not in str(raised.value)
+    assert len(requests) == 1
+
+
+def test_assign_reports_a_missing_ticket():
+    client = respond_with(404, json={"error": "Ticket not found"})
+
+    with pytest.raises(GoobyDeskApiError, match="no record"):
+        asyncio.run(client.assign_ticket(API_KEY, "TKT-1"))
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        [],
+        {},
+        {"ticket": "TKT-1"},
+        {"ticket": {"assigned_to": "alice"}},
+        {"ticket": ASSIGNED | {"ticket_number": "TKT-2"}},
+        {"ticket": {"ticket_number": "TKT-1"}},
+        {"ticket": ASSIGNED | {"assigned_to": ""}},
+        {"ticket": ASSIGNED | {"assigned_to": None}},
+    ],
+)
+def test_unconfirmed_assignments_are_reported_as_unknown(payload):
+    with pytest.raises(GoobyDeskApiError, match="did not confirm"):
+        asyncio.run(respond_with(200, json=payload).assign_ticket(API_KEY, "TKT-1"))
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (httpx.ConnectError("refused"), "was not assigned"),
+        (httpx.ConnectTimeout("slow"), "was not assigned"),
+        (httpx.ReadTimeout("slow"), "may have been made"),
+        (httpx.RemoteProtocolError("closed"), "may have been made"),
+    ],
+)
+def test_assign_connection_failures_say_whether_it_may_have_happened(error, message):
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        raise error
+
+    with pytest.raises(GoobyDeskApiError, match=message):
+        asyncio.run(make_client(handler).assign_ticket(API_KEY, "TKT-1"))
+
+    assert len(requests) == 1

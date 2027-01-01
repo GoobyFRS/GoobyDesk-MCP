@@ -114,15 +114,21 @@ def test_exposes_only_the_expected_tools():
         "list_tickets",
         "get_ticket",
         "create_ticket",
+        "assign_ticket",
         "list_changes",
         "get_change",
     }
     for name, tool in tools.items():
-        assert tool["annotations"]["readOnlyHint"] is (name != "create_ticket")
+        is_write = name in {"create_ticket", "assign_ticket"}
+        assert tool["annotations"]["readOnlyHint"] is not is_write
         assert "context" not in tool["inputSchema"]["properties"]
         assert "requestor_email" not in tool["inputSchema"]["properties"]
         if name not in {"goobydesk_status", "create_ticket"}:
             assert "untrusted" in tool["description"]
+    annotations = tools["assign_ticket"]["annotations"]
+    assert annotations["destructiveHint"] is False
+    assert annotations["idempotentHint"] is True
+    assert tools["assign_ticket"]["inputSchema"]["required"] == ["ticket_number"]
 
 
 def test_status_reports_only_reachability_roles_and_expiry():
@@ -224,6 +230,64 @@ def test_create_ticket_for_someone_else():
     sent = json.loads(requests[0].content)
     assert sent["requestor_name"] == "Mom"
     assert "requestor_email" not in sent
+
+
+@pytest.mark.parametrize(
+    ("arguments", "assignee"),
+    [
+        ({}, None),
+        ({"technician": ""}, None),
+        ({"technician": "bob"}, "bob"),
+        ({"technician": "null"}, "null"),
+    ],
+)
+def test_assign_ticket_defaults_to_the_key_owner(arguments, assignee):
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        ticket = TICKET | {"assigned_to": assignee or "alice"}
+        return httpx.Response(200, json={"ticket": ticket})
+
+    arguments = {"ticket_number": "TKT-2026-0001"} | arguments
+    result = call_tool("assign_ticket", arguments, handler)
+
+    assert read_result(result) == {
+        "ticket_number": "TKT-2026-0001",
+        "ticket_subject": "Printer",
+        "ticket_status": "open",
+        "assigned_to": assignee or "alice",
+        "requestor_name": "Mom",
+    }
+    assert [(request.method, request.url.path) for request in requests] == [
+        ("POST", "/mcp-api/v1/tickets/TKT-2026-0001/assign")
+    ]
+    assert json.loads(requests[0].content) == {"assignee": assignee}
+
+
+def test_explicit_null_technician_is_refused_without_a_request():
+    arguments = {"ticket_number": "TKT-2026-0001", "technician": None}
+    result = call_tool(
+        "assign_ticket",
+        arguments,
+        lambda request: pytest.fail("no request should be sent"),
+    )
+
+    assert result["isError"] is True
+
+
+@pytest.mark.parametrize("technician", ["  ", "private.person@example.com"])
+def test_invalid_technician_is_a_tool_error_without_the_value(technician):
+    arguments = {"ticket_number": "TKT-2026-0001", "technician": technician}
+    result = call_tool(
+        "assign_ticket",
+        arguments,
+        lambda request: pytest.fail("no request should be sent"),
+    )
+
+    assert result["isError"] is True
+    assert "technician must be a username" in result["content"][0]["text"]
+    assert "private.person" not in json.dumps(result)
 
 
 def test_change_list_returns_summaries():
@@ -377,3 +441,24 @@ def test_keys_never_reach_logs(caplog):
 
     assert caplog.records
     assert API_KEY not in caplog.text
+
+
+def test_assignments_never_log_usernames_or_upstream_text(caplog):
+    caplog.set_level(logging.DEBUG)
+
+    call_tool(
+        "assign_ticket",
+        {"ticket_number": "TKT-2026-0001", "technician": "zelda_distinct"},
+        lambda request: httpx.Response(
+            200, json={"ticket": TICKET | {"assigned_to": "zelda_distinct"}}
+        ),
+    )
+    call_tool(
+        "assign_ticket",
+        {"ticket_number": "TKT-2026-0001", "technician": "zelda_distinct"},
+        lambda request: httpx.Response(500, text="upstream secret text"),
+    )
+
+    assert API_KEY not in caplog.text
+    assert "zelda_distinct" not in caplog.text
+    assert "upstream secret text" not in caplog.text
