@@ -12,7 +12,7 @@
 # Do not add API keys here. Each user sends their own key.
 
 [Unit]
-Description=GoobyDesk-MCP - read-only MCP server for GoobyDesk
+Description=GoobyDesk-MCP - MCP server for GoobyDesk
 Documentation=https://github.com/GoobyFRS/GoobyDesk-MCP
 After=network.target goobydesk.service
 

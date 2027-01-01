@@ -20,7 +20,8 @@ Plan work for the GoobyDesk-MCP repository only.
 - Follow issue #3's approved direction: use GoobyDesk API v1 over HTTP with
   `GOOBYDESK_API_BASE_URL` and each caller's own bearer key. The server has no
   API key setting.
-- Keep the integration read-only. Do not plan credential storage in source,
-  authentication bypasses, direct sibling-app imports, or write operations.
+- Keep the integration read-only, except `create_ticket`. Do not plan credential
+  storage in source, authentication bypasses, direct sibling-app imports, or
+  other write operations.
 - Do not edit or implement application code. Return the plan and any issue
   links.

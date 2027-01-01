@@ -2,9 +2,9 @@
 
 ## Repository status
 
-This repository contains a Python FastMCP server. It exposes read-only ticket
-and change tools over HTTP, backed by GoobyDesk's authenticated API. Each user
-sends their own GoobyDesk API key.
+This repository contains a Python FastMCP server. It exposes tools over HTTP to
+read tickets and changes and to create tickets, backed by GoobyDesk's
+authenticated API. Each user sends their own GoobyDesk API key.
 
 ## Build, test, and lint
 
@@ -36,7 +36,7 @@ python -m pytest
 Run a single test with:
 
 ```shell
-python -m pytest tests/test_server.py::test_exposes_only_the_five_read_only_tools
+python -m pytest tests/test_server.py::test_exposes_only_the_expected_tools
 ```
 
 No lint command is configured.
@@ -45,7 +45,7 @@ No lint command is configured.
 
 - `goobydesk_mcp/server.py` owns the HTTP application, the bearer-key check, and
   the MCP tools.
-- `goobydesk_mcp/api_client.py` sends GET requests to GoobyDesk's
+- `goobydesk_mcp/api_client.py` sends requests to GoobyDesk's
   `/mcp-api/v1/` routes and validates responses.
 - `goobydesk_mcp/config.py` reads and validates environment settings.
 - `examples/` holds the systemd service and Caddyfile used by the README's
@@ -61,9 +61,10 @@ are passed per call; never store, cache, or share them between requests.
 - The repository uses Python 3 and FastMCP from the MCP SDK. Keep the SDK on
   the 1.x line (`mcp[cli]>=1.30,<2`) unless the server API is deliberately
   migrated.
-- The integration is read-only. Do not add write tools. Follow issue #3 for the
-  approved bearer-authenticated HTTP integration; do not add authentication
-  bypasses or commit API keys.
+- `create_ticket` is the only write tool. Do not add others without an approved
+  plan issue, and never retry a write. Follow issue #3 for the approved
+  bearer-authenticated HTTP integration; do not add authentication bypasses or
+  commit API keys.
 - The HTTP client validates upstream responses and raises `GoobyDeskApiError`
   with messages that are safe to show users. Keep keys and upstream text out of
   errors and logs.
@@ -117,7 +118,7 @@ are passed per call; never store, cache, or share them between requests.
 - Validate inputs and file formats before use.
 - Prefer structured logging where practical. Include useful context and
   identifiers, but never log secrets, credentials, or sensitive data.
-- Keep the integration read-only and do not modify sibling application data.
+- Change GoobyDesk data only through its API, and only to create tickets.
 
 ## Python documentation
 

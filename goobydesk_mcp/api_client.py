@@ -1,4 +1,4 @@
-"""Read-only HTTP client for GoobyDesk's ``/mcp-api/v1`` endpoints."""
+"""HTTP client for GoobyDesk's ``/mcp-api/v1`` endpoints."""
 
 from __future__ import annotations
 
@@ -16,6 +16,8 @@ DEFAULT_LIMIT = 50
 MAX_LIMIT = 100
 MAX_STATUS_LENGTH = 64
 REQUEST_TIMEOUT = httpx.Timeout(15.0, connect=5.0)
+# GoobyDesk sends the confirmation email and notifications before it answers.
+CREATE_TIMEOUT = httpx.Timeout(60.0, connect=5.0)
 
 _API_KEY_PATTERN = re.compile(r"gdk_[0-9a-f]{12}_[A-Za-z0-9_-]{43}")
 _IDENTIFIER_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
@@ -24,8 +26,20 @@ _STATUS_MESSAGES = {
     400: "GoobyDesk rejected the request parameters.",
     401: "GoobyDesk rejected the API key. It may be invalid, expired, or revoked, "
     "or the account may be locked.",
-    403: "This GoobyDesk account lacks the role required to read these records.",
+    403: "This GoobyDesk account lacks the role required for tickets and changes.",
 }
+_CREATE_STATUS_MESSAGES = _STATUS_MESSAGES | {
+    400: "GoobyDesk rejected the ticket details. No ticket was created.",
+    404: "GoobyDesk's MCP API was not found. Check the base URL and GoobyDesk version.",
+    405: "This GoobyDesk version cannot create tickets through its API. "
+    "Upgrade GoobyDesk.",
+    422: "Your GoobyDesk HR profile needs a name and a valid email. Add them, or "
+    "give a requestor name and email. No ticket was created.",
+}
+_UNKNOWN_OUTCOME_MESSAGE = (
+    "GoobyDesk did not confirm the ticket, but it may have been created. Check "
+    "recent tickets before trying again."
+)
 
 
 class GoobyDeskConfigError(RuntimeError):
@@ -81,7 +95,7 @@ def is_valid_api_key(api_key: object) -> bool:
 
 
 class GoobyDeskApiClient:
-    """Send GET requests to GoobyDesk using the calling user's API key.
+    """Send requests to GoobyDesk using the calling user's API key.
 
     Keys are passed to each call and never stored. Every request uses its own
     connection and cookie jar, so nothing is shared between users.
@@ -145,6 +159,46 @@ class GoobyDeskApiClient:
             GoobyDeskApiError: The ticket is missing, or the request failed.
         """
         return await self._get_record("tickets", "ticket", api_key, ticket_number)
+
+    async def create_ticket(
+        self,
+        api_key: str,
+        ticket_fields: Mapping[str, str],
+    ) -> dict[str, Any]:
+        """Create one ticket and return the saved record.
+
+        The request is never retried, because a repeat could create a duplicate.
+
+        Args:
+            api_key: The calling user's GoobyDesk API key.
+            ticket_fields: Ticket fields, which GoobyDesk validates.
+
+        Raises:
+            ValueError: The API key is malformed.
+            GoobyDeskApiError: GoobyDesk refused the ticket or did not confirm it.
+        """
+        try:
+            response = await self._send(
+                "POST",
+                "/tickets",
+                api_key,
+                timeout=CREATE_TIMEOUT,
+                json=dict(ticket_fields),
+            )
+        except (httpx.ConnectError, httpx.ConnectTimeout) as error:
+            raise GoobyDeskApiError(
+                "GoobyDesk could not be reached. No ticket was created."
+            ) from error
+        except httpx.HTTPError as error:
+            raise GoobyDeskApiError(_UNKNOWN_OUTCOME_MESSAGE) from error
+
+        if response.status_code in _CREATE_STATUS_MESSAGES:
+            raise GoobyDeskApiError(_CREATE_STATUS_MESSAGES[response.status_code])
+        payload = _decode_object(response) if response.status_code == 201 else None
+        ticket = payload.get("ticket") if payload is not None else None
+        if not isinstance(ticket, dict) or not ticket.get("ticket_number"):
+            raise GoobyDeskApiError(_UNKNOWN_OUTCOME_MESSAGE)
+        return ticket
 
     async def list_changes(
         self,
@@ -235,31 +289,42 @@ class GoobyDeskApiClient:
         api_key: str,
         parameters: dict[str, str | int] | None = None,
     ) -> dict[str, Any]:
-        # Checked here because httpx includes a malformed header in its errors.
-        if not is_valid_api_key(api_key):
-            raise ValueError("A valid GoobyDesk API key is required")
-
         try:
-            async with httpx.AsyncClient(
-                transport=self._transport,
-                timeout=REQUEST_TIMEOUT,
-                follow_redirects=False,
-                # Never route plain-HTTP localhost traffic through a proxy.
-                trust_env=self._base_url.startswith("https://"),
-            ) as http_client:
-                response = await http_client.get(
-                    f"{self._base_url}{API_PREFIX}{path}",
-                    params=parameters,
-                    headers={
-                        "Accept": "application/json",
-                        "Authorization": f"Bearer {api_key}",
-                    },
-                )
+            response = await self._send("GET", path, api_key, params=parameters)
         except httpx.TimeoutException as error:
             raise GoobyDeskApiError("GoobyDesk did not respond in time.") from error
         except httpx.HTTPError as error:
             raise GoobyDeskApiError("GoobyDesk could not be reached.") from error
         return _parse_response(response)
+
+    async def _send(
+        self,
+        method: str,
+        path: str,
+        api_key: str,
+        timeout: httpx.Timeout = REQUEST_TIMEOUT,
+        **request_options: Any,
+    ) -> httpx.Response:
+        # Checked here because httpx includes a malformed header in its errors.
+        if not is_valid_api_key(api_key):
+            raise ValueError("A valid GoobyDesk API key is required")
+
+        async with httpx.AsyncClient(
+            transport=self._transport,
+            timeout=timeout,
+            follow_redirects=False,
+            # Never route plain-HTTP localhost traffic through a proxy.
+            trust_env=self._base_url.startswith("https://"),
+        ) as http_client:
+            return await http_client.request(
+                method,
+                f"{self._base_url}{API_PREFIX}{path}",
+                headers={
+                    "Accept": "application/json",
+                    "Authorization": f"Bearer {api_key}",
+                },
+                **request_options,
+            )
 
 
 def _validate_base_url(raw_url: str) -> str:

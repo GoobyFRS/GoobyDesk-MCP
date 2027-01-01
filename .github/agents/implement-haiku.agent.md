@@ -17,8 +17,8 @@ Implement scoped work in the GoobyDesk-MCP repository only.
 - Follow issue #3's approved direction: use GoobyDesk API v1 over HTTP with
   `GOOBYDESK_API_BASE_URL` and each caller's own bearer key. The server has no
   API key setting. Do not read sibling `prod_data` files.
-- Keep all MCP operations read-only. Use bounded timeouts and clear errors;
-  never log, print, commit, or expose API keys.
+- Keep MCP operations read-only, except `create_ticket`. Use bounded
+  timeouts and clear errors; never log, print, commit, or expose API keys.
 - Use mocked HTTP tests; do not require a production credential for automated
   tests. Run focused tests and relevant repository checks before reporting
   completion.
