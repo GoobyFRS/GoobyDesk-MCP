@@ -16,11 +16,12 @@ DEFAULT_LIMIT = 50
 MAX_LIMIT = 100
 MAX_STATUS_LENGTH = 64
 REQUEST_TIMEOUT = httpx.Timeout(15.0, connect=5.0)
-# GoobyDesk sends the confirmation email and notifications before it answers.
+# GoobyDesk sends email and notifications before it answers writes.
 CREATE_TIMEOUT = httpx.Timeout(60.0, connect=5.0)
 
 _API_KEY_PATTERN = re.compile(r"gdk_[0-9a-f]{12}_[A-Za-z0-9_-]{43}")
 _IDENTIFIER_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
+_USERNAME_PATTERN = re.compile(r"[A-Za-z0-9_-]{3,32}")
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 _STATUS_MESSAGES = {
     400: "GoobyDesk rejected the request parameters.",
@@ -39,6 +40,16 @@ _CREATE_STATUS_MESSAGES = _STATUS_MESSAGES | {
 _UNKNOWN_OUTCOME_MESSAGE = (
     "GoobyDesk did not confirm the ticket, but it may have been created. Check "
     "recent tickets before trying again."
+)
+_ASSIGN_STATUS_MESSAGES = _STATUS_MESSAGES | {
+    400: "GoobyDesk rejected the assignment request. The ticket was not assigned.",
+    405: "This GoobyDesk version cannot assign tickets through its API. "
+    "Upgrade GoobyDesk.",
+    422: "The assignee is not a GoobyDesk technician. The ticket was not assigned.",
+}
+_UNKNOWN_ASSIGNMENT_MESSAGE = (
+    "GoobyDesk did not confirm the assignment, but it may have been made. Check "
+    "the ticket before trying again."
 )
 
 
@@ -200,6 +211,46 @@ class GoobyDeskApiClient:
             raise GoobyDeskApiError(_UNKNOWN_OUTCOME_MESSAGE)
         return ticket
 
+    async def assign_ticket(
+        self,
+        api_key: str,
+        ticket_number: str,
+        technician: str | None = None,
+    ) -> dict[str, Any]:
+        """Assign one ticket to a technician and return the saved record.
+
+        The request is never retried.
+
+        Args:
+            api_key: The calling user's GoobyDesk API key.
+            ticket_number: Number of the ticket to assign.
+            technician: Technician's username. ``None`` means the key's owner.
+
+        Returns:
+            The ticket as GoobyDesk saved it.
+
+        Raises:
+            ValueError: An argument is invalid.
+            GoobyDeskApiError: GoobyDesk refused or did not confirm the assignment.
+        """
+        _validate_identifier(ticket_number, "ticket")
+        assignee = None if technician is None else _validate_username(technician)
+        try:
+            response = await self._send(
+                "POST",
+                f"/tickets/{ticket_number}/assign",
+                api_key,
+                timeout=CREATE_TIMEOUT,
+                json={"assignee": assignee},
+            )
+        except (httpx.ConnectError, httpx.ConnectTimeout) as error:
+            raise GoobyDeskApiError(
+                "GoobyDesk could not be reached. The ticket was not assigned."
+            ) from error
+        except httpx.HTTPError as error:
+            raise GoobyDeskApiError(_UNKNOWN_ASSIGNMENT_MESSAGE) from error
+        return _parse_assignment(response, ticket_number)
+
     async def list_changes(
         self,
         api_key: str,
@@ -269,14 +320,7 @@ class GoobyDeskApiClient:
         api_key: str,
         identifier: str,
     ) -> dict[str, Any]:
-        if (
-            not isinstance(identifier, str)
-            or _IDENTIFIER_PATTERN.fullmatch(identifier) is None
-        ):
-            raise ValueError(
-                f"{record_name} number must be 1-128 letters, digits, hyphens, "
-                "or underscores"
-            )
+        _validate_identifier(identifier, record_name)
         payload = await self._get(f"/{collection}/{identifier}", api_key)
         record = payload.get(record_name)
         if not isinstance(record, dict):
@@ -352,6 +396,28 @@ def _validate_base_url(raw_url: str) -> str:
     return str(parsed_url).rstrip("/")
 
 
+def _validate_identifier(identifier: str, record_name: str) -> None:
+    if (
+        not isinstance(identifier, str)
+        or _IDENTIFIER_PATTERN.fullmatch(identifier) is None
+    ):
+        raise ValueError(
+            f"{record_name} number must be 1-128 letters, digits, hyphens, "
+            "or underscores"
+        )
+
+
+def _validate_username(username: str) -> str:
+    # The message omits the value, so usernames are never echoed.
+    normalized_username = username.strip() if isinstance(username, str) else ""
+    if _USERNAME_PATTERN.fullmatch(normalized_username) is None:
+        raise ValueError(
+            "technician must be a username of 3-32 letters, digits, hyphens, "
+            "or underscores"
+        )
+    return normalized_username
+
+
 def _validate_integer(
     value: int,
     label: str,
@@ -395,6 +461,26 @@ def _parse_response(response: httpx.Response) -> dict[str, Any]:
     if payload is None:
         raise _unexpected_response()
     return payload
+
+
+def _parse_assignment(
+    response: httpx.Response,
+    ticket_number: str,
+) -> dict[str, Any]:
+    """Return the assigned ticket, or raise an error without upstream text."""
+    if response.status_code == 404:
+        raise GoobyDeskApiError(_describe_not_found(response))
+    if response.status_code in _ASSIGN_STATUS_MESSAGES:
+        raise GoobyDeskApiError(_ASSIGN_STATUS_MESSAGES[response.status_code])
+    payload = _decode_object(response) if response.status_code == 200 else None
+    ticket = payload.get("ticket") if payload is not None else None
+    if (
+        not isinstance(ticket, dict)
+        or ticket.get("ticket_number") != ticket_number
+        or not ticket.get("assigned_to")
+    ):
+        raise GoobyDeskApiError(_UNKNOWN_ASSIGNMENT_MESSAGE)
+    return ticket
 
 
 def _describe_not_found(response: httpx.Response) -> str:

@@ -1,7 +1,7 @@
 # GoobyDesk-MCP
 
-**Version:** 0.0.8
-**Last push:** 2026-12-31
+**Version:** 0.0.9
+**Last push:** 2027-01-01
 
 This is a Model Context Protocol (MCP) Server built on the MCP Python SDK, FastMCP.
 
@@ -20,6 +20,8 @@ GoobyDesk's API. Each user connects with their own GoobyDesk API key. The server
 forwards the key and never stores it. GoobyDesk enforces roles and key expiry.
 
 GoobyDesk v1.1.37 or newer is required. Creating tickets needs v1.1.55 or newer.
+Assigning tickets needs GoobyDesk's new assignment endpoint, which is not in
+v1.1.55. The first version to include it is to be confirmed.
 
 Ticket and change tools need a key whose owner has the ITSM technician, manager,
 or admin role. `goobydesk_status` works with any valid key. Keys stop working when
@@ -169,6 +171,7 @@ Being connected does not prove the key works. `goobydesk_status` does.
 | `list_tickets` | Ticket summaries, newest first, without requestor emails |
 | `get_ticket` | One full ticket, by ticket number |
 | `create_ticket` | The new ticket's number and summary |
+| `assign_ticket` | The assigned ticket's summary |
 | `list_changes` | Change request summaries, newest first |
 | `get_change` | One full change request, by change number |
 
@@ -191,8 +194,21 @@ Ask your assistant, for example: "Submit a ticket: the office printer is jammed.
 Any key that can read tickets can also create them. Requests are never retried,
 so if a result is unclear, check recent tickets before trying again.
 
-The server cannot edit, close, or delete records. It does not expose customer,
-HR, service, or API-key records.
+### Assigning tickets
+
+Ask your assistant, for example: "Assign TKT-2026-0001 to me."
+
+- Only the ticket number is required. The ticket goes to your key's owner.
+- To assign someone else, give their GoobyDesk username (3-32 letters, digits,
+  hyphens, or underscores).
+- The assignee must be a technician.
+- Requests are never retried, so if a result is unclear, check the ticket before
+  trying again.
+- This needs the new GoobyDesk assignment endpoint. It is not in v1.1.55, and the
+  version is to be confirmed.
+
+Apart from assigning tickets, the server cannot edit, close, or delete records.
+It does not expose customer, HR, service, or API-key records.
 
 ## Troubleshooting
 
@@ -205,9 +221,11 @@ HR, service, or API-key records.
 | "rejected the API key" | The key is invalid, expired, or revoked, or the account is locked. |
 | "lacks the role" | The account needs the ITSM technician, manager, or admin role. |
 | "could not be reached" | `GOOBYDESK_API_BASE_URL` is wrong, or GoobyDesk is down. |
-| "MCP API was not found" | The base URL is wrong, or GoobyDesk is older than v1.1.36. |
-| "Upgrade GoobyDesk" | Listing needs GoobyDesk v1.1.37 or newer. Creating tickets needs v1.1.55. |
+| "MCP API was not found" | The base URL is wrong, or GoobyDesk is older than v1.1.36. When assigning, GoobyDesk may lack the assignment endpoint. |
+| "Upgrade GoobyDesk" | Listing needs GoobyDesk v1.1.37 or newer. Creating tickets needs v1.1.55. Assigning needs a newer version, to be confirmed. |
 | "may have been created" | GoobyDesk did not answer clearly. Check recent tickets before trying again. |
+| "did not confirm the assignment" | GoobyDesk did not answer clearly. Check the ticket before trying again. |
+| "not a GoobyDesk technician" | The username is wrong, or that account is not a technician. |
 | "HR profile needs a name" | Add your name to your HR record, or name a requestor. |
 
 ## Tests
