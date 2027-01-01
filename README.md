@@ -187,10 +187,10 @@ Ask your assistant, for example: "Submit a ticket: the office printer is jammed.
 - GoobyDesk sends its usual confirmation email and notifications.
 
 Any key that can read tickets can also create them. Requests are never retried,
-so if the result is unclear, check recent tickets before trying again.
+so if a result is unclear, check recent tickets before trying again.
 
-The server cannot edit, close, or delete records. It does not expose customer, HR, service,
-or API-key records.
+The server cannot edit, close, or delete records. It does not expose customer,
+HR, service, or API-key records.
 
 ## Troubleshooting
 

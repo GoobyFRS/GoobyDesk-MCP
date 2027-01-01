@@ -12,7 +12,7 @@ import uvicorn
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
-from pydantic import Field
+from pydantic import AfterValidator, Field, StringConstraints
 from starlette.applications import Starlette
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
@@ -91,14 +91,33 @@ PageOffset = Annotated[
     Field(ge=0, description="Newer matching records to skip, for paging."),
 ]
 
-# These match GoobyDesk's own limits, so mistakes are caught before sending.
+
+def _require_printable(text: str) -> str:
+    """Refuse control characters and line breaks, as GoobyDesk does."""
+    if not text.isprintable():
+        raise ValueError("must be one line without control characters")
+    return text
+
+
+def _require_printable_lines(text: str) -> str:
+    """Refuse control characters other than tabs and line breaks."""
+    if not text.translate({9: " ", 10: " ", 13: " "}).isprintable():
+        raise ValueError("must not contain control characters")
+    return text
+
+
+# These match GoobyDesk's own rules, so mistakes are caught before sending.
 TicketSubject = Annotated[
     str,
-    Field(min_length=4, max_length=48, description="Short summary on one line."),
+    StringConstraints(strip_whitespace=True, min_length=4, max_length=48),
+    AfterValidator(_require_printable),
+    Field(description="Short summary on one line."),
 ]
 TicketBody = Annotated[
     str,
-    Field(min_length=4, max_length=512, description="Details, as plain text."),
+    StringConstraints(strip_whitespace=True, min_length=4, max_length=512),
+    AfterValidator(_require_printable_lines),
+    Field(description="Details, as plain text."),
 ]
 TicketImpact = Annotated[
     Literal["low", "medium", "high"],
@@ -122,18 +141,29 @@ RequestType = Annotated[
     ),
 ]
 RequestorName = Annotated[
-    str | None,
+    Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=2, max_length=24),
+        AfterValidator(_require_printable),
+    ]
+    | None,
     Field(
-        min_length=2,
-        max_length=24,
         description="Only when logging for someone else. Needs requestor_email.",
     ),
 ]
 RequestorEmail = Annotated[
-    str | None,
+    Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True,
+            min_length=6,
+            max_length=48,
+            pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+        ),
+        AfterValidator(_require_printable),
+    ]
+    | None,
     Field(
-        min_length=6,
-        max_length=48,
         description="Only when logging for someone else. Needs requestor_name. "
         "GoobyDesk emails a confirmation here. Never guess it.",
     ),

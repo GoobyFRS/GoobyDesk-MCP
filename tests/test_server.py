@@ -195,6 +195,21 @@ def test_create_ticket_sends_defaults_once_and_returns_a_summary():
     }
 
 
+def test_create_ticket_trims_text_and_keeps_line_breaks():
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(201, json={"ticket": TICKET})
+
+    arguments = {"subject": f" {'x' * 48} ", "description": "\nOne\r\n\tTwo\n"}
+    read_result(call_tool("create_ticket", arguments, handler))
+
+    sent = json.loads(requests[0].content)
+    assert sent["ticket_subject"] == "x" * 48
+    assert sent["ticket_body"] == "One\r\n\tTwo"
+
+
 def test_create_ticket_for_someone_else():
     requests = []
 
@@ -240,7 +255,15 @@ def test_detail_tools_return_full_records():
         ("create_ticket", {"subject": "Printer"}),
         ("create_ticket", {**NEW_TICKET, "subject": "x" * 49}),
         ("create_ticket", {**NEW_TICKET, "description": "x" * 513}),
+        ("create_ticket", {**NEW_TICKET, "subject": "      "}),
+        ("create_ticket", {**NEW_TICKET, "subject": "Printer\nBcc: x"}),
+        ("create_ticket", {**NEW_TICKET, "description": "      "}),
+        ("create_ticket", {**NEW_TICKET, "description": "null \x00 byte"}),
         ("create_ticket", {**NEW_TICKET, "impact": "extreme"}),
+        (
+            "create_ticket",
+            {**NEW_TICKET, "requestor_name": "Sam", "requestor_email": "not-an-email"},
+        ),
         ("create_ticket", {**NEW_TICKET, "requestor_name": "Sam"}),
         ("create_ticket", {**NEW_TICKET, "requestor_email": "sam@example.com"}),
     ],

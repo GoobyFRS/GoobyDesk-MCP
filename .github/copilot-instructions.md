@@ -2,8 +2,8 @@
 
 ## Repository status
 
-This repository contains a Python FastMCP server. It exposes tools over
-HTTP to read tickets and changes and to create tickets, backed by GoobyDesk's
+This repository contains a Python FastMCP server. It exposes tools over HTTP to
+read tickets and changes and to create tickets, backed by GoobyDesk's
 authenticated API. Each user sends their own GoobyDesk API key.
 
 ## Build, test, and lint
@@ -62,9 +62,9 @@ are passed per call; never store, cache, or share them between requests.
   the 1.x line (`mcp[cli]>=1.30,<2`) unless the server API is deliberately
   migrated.
 - `create_ticket` is the only write tool. Do not add others without an approved
-  plan issue, and never retry a write. Follow issue #3 for the
-  approved bearer-authenticated HTTP integration; do not add authentication
-  bypasses or commit API keys.
+  plan issue, and never retry a write. Follow issue #3 for the approved
+  bearer-authenticated HTTP integration; do not add authentication bypasses or
+  commit API keys.
 - The HTTP client validates upstream responses and raises `GoobyDeskApiError`
   with messages that are safe to show users. Keep keys and upstream text out of
   errors and logs.
