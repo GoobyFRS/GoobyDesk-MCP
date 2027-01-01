@@ -33,8 +33,8 @@ _CREATE_STATUS_MESSAGES = _STATUS_MESSAGES | {
     404: "GoobyDesk's MCP API was not found. Check the base URL and GoobyDesk version.",
     405: "This GoobyDesk version cannot create tickets through its API. "
     "Upgrade GoobyDesk.",
-    422: "Your GoobyDesk HR profile needs a name and a valid email. Add them, or "
-    "give a requestor name and email. No ticket was created.",
+    422: "Your GoobyDesk HR profile needs a name. Add one, or give a requestor name. "
+    "No ticket was created.",
 }
 _UNKNOWN_OUTCOME_MESSAGE = (
     "GoobyDesk did not confirm the ticket, but it may have been created. Check "
