@@ -1,6 +1,6 @@
 # GoobyDesk-MCP
 
-**Version:** 0.0.7
+**Version:** 0.0.8
 **Last push:** 2026-12-31
 
 This is a Model Context Protocol (MCP) Server built on the MCP Python SDK, FastMCP.
@@ -19,7 +19,7 @@ A small HTTP server exposes ticket and change-request tools backed by
 GoobyDesk's API. Each user connects with their own GoobyDesk API key. The server
 forwards the key and never stores it. GoobyDesk enforces roles and key expiry.
 
-GoobyDesk v1.1.37 or newer is required. Creating tickets needs v1.1.53 or newer.
+GoobyDesk v1.1.37 or newer is required. Creating tickets needs v1.1.54 or newer.
 
 Ticket and change tools need a key whose owner has the ITSM technician, manager,
 or admin role. `goobydesk_status` works with any valid key. Keys stop working when
@@ -182,9 +182,11 @@ Ask your assistant, for example: "Submit a ticket: the office printer is jammed.
 
 - Only a subject (4-48 characters) and a description (4-512) are required.
 - Impact and urgency default to `low`, and the type defaults to `Request`.
-- You are the requestor, using the name and email in your GoobyDesk HR profile.
-  To log a ticket for someone else, give their name and email.
-- GoobyDesk sends its usual confirmation email and notifications.
+- You are the requestor, using the name in your GoobyDesk HR profile. To log a
+  ticket for someone else, give their name.
+- GoobyDesk always sets the requestor email to `ai@example.org`, so confirmations
+  go there. This stops a malicious ticket from making an assistant email others.
+- GoobyDesk sends its usual staff notifications.
 
 Any key that can read tickets can also create them. Requests are never retried,
 so if a result is unclear, check recent tickets before trying again.
@@ -204,9 +206,9 @@ HR, service, or API-key records.
 | "lacks the role" | The account needs the ITSM technician, manager, or admin role. |
 | "could not be reached" | `GOOBYDESK_API_BASE_URL` is wrong, or GoobyDesk is down. |
 | "MCP API was not found" | The base URL is wrong, or GoobyDesk is older than v1.1.36. |
-| "Upgrade GoobyDesk" | Listing needs GoobyDesk v1.1.37 or newer. Creating tickets needs v1.1.53. |
+| "Upgrade GoobyDesk" | Listing needs GoobyDesk v1.1.37 or newer. Creating tickets needs v1.1.54. |
 | "may have been created" | GoobyDesk did not answer clearly. Check recent tickets before trying again. |
-| "HR profile needs a name" | Add your name and email to your HR record, or name a requestor. |
+| "HR profile needs a name" | Add your name to your HR record, or name a requestor. |
 
 ## Tests
 

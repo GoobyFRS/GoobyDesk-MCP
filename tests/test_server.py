@@ -120,6 +120,7 @@ def test_exposes_only_the_expected_tools():
     for name, tool in tools.items():
         assert tool["annotations"]["readOnlyHint"] is (name != "create_ticket")
         assert "context" not in tool["inputSchema"]["properties"]
+        assert "requestor_email" not in tool["inputSchema"]["properties"]
         if name not in {"goobydesk_status", "create_ticket"}:
             assert "untrusted" in tool["description"]
 
@@ -217,10 +218,12 @@ def test_create_ticket_for_someone_else():
         requests.append(request)
         return httpx.Response(201, json={"ticket": TICKET})
 
-    requestor = {"requestor_name": "Mom", "requestor_email": "mom@example.com"}
-    read_result(call_tool("create_ticket", NEW_TICKET | requestor, handler))
+    arguments = NEW_TICKET | {"requestor_name": " Mom "}
+    read_result(call_tool("create_ticket", arguments, handler))
 
-    assert json.loads(requests[0].content).items() >= requestor.items()
+    sent = json.loads(requests[0].content)
+    assert sent["requestor_name"] == "Mom"
+    assert "requestor_email" not in sent
 
 
 def test_change_list_returns_summaries():
@@ -260,12 +263,8 @@ def test_detail_tools_return_full_records():
         ("create_ticket", {**NEW_TICKET, "description": "      "}),
         ("create_ticket", {**NEW_TICKET, "description": "null \x00 byte"}),
         ("create_ticket", {**NEW_TICKET, "impact": "extreme"}),
-        (
-            "create_ticket",
-            {**NEW_TICKET, "requestor_name": "Sam", "requestor_email": "not-an-email"},
-        ),
-        ("create_ticket", {**NEW_TICKET, "requestor_name": "Sam"}),
-        ("create_ticket", {**NEW_TICKET, "requestor_email": "sam@example.com"}),
+        ("create_ticket", {**NEW_TICKET, "requestor_name": "S"}),
+        ("create_ticket", {**NEW_TICKET, "requestor_name": "Sam\nBcc: x"}),
     ],
 )
 def test_invalid_arguments_are_tool_errors(name, arguments):
